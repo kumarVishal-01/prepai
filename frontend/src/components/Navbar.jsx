@@ -1,7 +1,8 @@
-import React from 'react';
-import { LayoutDashboard, Mic, MessageSquare, Map, Settings, BrainCircuit, KeyRound, CheckCircle, AlertCircle, LogOut } from 'lucide-react';
+import React, { useState } from 'react';
+import { LayoutDashboard, Mic, MessageSquare, Map, Settings, BrainCircuit, KeyRound, CheckCircle, AlertCircle, LogOut, Menu, X } from 'lucide-react';
 
 export default function Navbar({ activeTab, setActiveTab, apiKey, user, onLogout }) {
+  const [isOpen, setIsOpen] = useState(false);
   const hasKey = !!apiKey && apiKey !== 'undefined';
   
   const navItems = [
@@ -13,33 +14,54 @@ export default function Navbar({ activeTab, setActiveTab, apiKey, user, onLogout
   ];
 
   return (
-    <aside style={styles.sidebar}>
-      <div style={styles.logoContainer} onClick={() => setActiveTab('dashboard')}>
-        <BrainCircuit size={28} color="#6366f1" />
-        <span style={styles.logoText}>PrepAI</span>
-      </div>
-      
-      <nav style={styles.nav}>
-        {navItems.map(item => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              style={{
-                ...styles.navBtn,
-                backgroundColor: isActive ? 'rgba(99, 102, 241, 0.12)' : 'transparent',
-                borderColor: isActive ? 'rgba(99, 102, 241, 0.3)' : 'transparent',
-                color: isActive ? '#f3f4f6' : '#9ca3af'
-              }}
-            >
-              <Icon size={20} color={isActive ? '#6366f1' : '#9ca3af'} />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+    <div 
+      onMouseLeave={() => setIsOpen(false)}
+      style={styles.sidebarWrapper}
+    >
+      <button 
+        className="menu-toggle-btn"
+        onMouseEnter={() => setIsOpen(true)}
+        onClick={() => setIsOpen(!isOpen)}
+        style={styles.menuBtn}
+        title="Toggle Menu"
+      >
+        {isOpen ? <X size={20} color="#fff" /> : <Menu size={20} color="#fff" />}
+      </button>
+
+      <aside 
+        style={{
+          ...styles.sidebar,
+          transform: isOpen ? 'translateX(0)' : 'translateX(-100%)',
+          opacity: isOpen ? 1 : 0,
+          pointerEvents: isOpen ? 'auto' : 'none',
+        }}
+      >
+        <div style={styles.logoContainer} onClick={() => { setActiveTab('dashboard'); setIsOpen(false); }}>
+          <BrainCircuit size={28} color="#6366f1" />
+          <span style={styles.logoText}>PrepAI</span>
+        </div>
+        
+        <nav style={styles.nav}>
+          {navItems.map(item => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => { setActiveTab(item.id); setIsOpen(false); }}
+                style={{
+                  ...styles.navBtn,
+                  backgroundColor: isActive ? 'rgba(99, 102, 241, 0.12)' : 'transparent',
+                  borderColor: isActive ? 'rgba(99, 102, 241, 0.3)' : 'transparent',
+                  color: isActive ? '#f3f4f6' : '#9ca3af'
+                }}
+              >
+                <Icon size={20} color={isActive ? '#6366f1' : '#9ca3af'} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
       <div style={styles.footerPanels}>
         <div style={styles.statusPanel}>
@@ -122,31 +144,64 @@ export default function Navbar({ activeTab, setActiveTab, apiKey, user, onLogout
           border-color: rgba(239, 68, 68, 0.3) !important;
           color: #ffcdd2 !important;
         }
+        .menu-toggle-btn:hover {
+          background-color: rgba(99, 102, 241, 0.15) !important;
+          border-color: var(--primary) !important;
+          box-shadow: 0 0 10px var(--primary-glow);
+        }
       `}} />
-    </aside>
+      </aside>
+    </div>
   );
 }
 
 const styles = {
+  sidebarWrapper: {
+    position: 'fixed',
+    left: 0,
+    top: 0,
+    height: '100vh',
+    zIndex: 1000,
+  },
+  menuBtn: {
+    position: 'fixed',
+    left: '1.5rem',
+    top: '1.5rem',
+    zIndex: 1001,
+    width: '42px',
+    height: '42px',
+    borderRadius: '10px',
+    background: 'rgba(16, 22, 37, 0.85)',
+    backdropFilter: 'blur(10px)',
+    border: '1px solid var(--border-color)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    transition: 'all 0.2s ease',
+    outline: 'none',
+  },
   sidebar: {
     width: 'var(--sidebar-width)',
-    background: 'rgba(11, 15, 27, 0.8)',
+    background: 'rgba(11, 15, 27, 0.95)',
     borderRight: '1px solid var(--border-color)',
     display: 'flex',
     flexDirection: 'column',
     padding: '1.5rem 1rem',
     backdropFilter: 'blur(20px)',
     height: '100vh',
-    position: 'sticky',
+    position: 'fixed',
     top: 0,
-    zIndex: 10,
+    left: 0,
+    zIndex: 1000,
+    transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s ease',
   },
   logoContainer: {
     display: 'flex',
     alignItems: 'center',
     gap: '0.75rem',
     marginBottom: '2.5rem',
-    paddingLeft: '0.5rem',
+    paddingLeft: '3.2rem',
     cursor: 'pointer',
   },
   logoText: {

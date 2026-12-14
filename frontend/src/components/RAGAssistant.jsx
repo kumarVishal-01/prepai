@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Plus, MessageSquare, Trash2, Send, Brain, BookOpen, Loader, FileText, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
+import FormattedResponse from './FormattedResponse';
 
 export default function RAGAssistant({ apiKey, onUnauthorized }) {
   const [threads, setThreads] = useState([]);
@@ -636,25 +637,28 @@ export default function RAGAssistant({ apiKey, onUnauthorized }) {
                 </p>
               </div>
             ) : (
-              activeThread.messages.map((msg, idx) => (
-                <div 
-                  key={msg.id || idx}
-                  style={{
-                    alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                    maxWidth: '75%',
-                    backgroundColor: msg.role === 'user' ? 'rgba(99, 102, 241, 0.18)' : 'rgba(255, 255, 255, 0.02)',
-                    border: `1px solid ${msg.role === 'user' ? 'rgba(99, 102, 241, 0.3)' : 'var(--border-color)'}`,
-                    borderRadius: msg.role === 'user' ? '12px 12px 0 12px' : '12px 12px 12px 0',
-                    padding: '0.8rem 1rem',
-                    fontSize: '0.92rem',
-                    lineHeight: '1.5',
-                    whiteSpace: 'pre-wrap',
-                    color: msg.text.startsWith('📁 [System Notification]') ? 'var(--secondary)' : 'var(--text-main)'
-                  }}
-                >
-                  {msg.text}
-                </div>
-              ))
+              activeThread.messages.map((msg, idx) => {
+                const isSystem = msg.text.startsWith('📁 [System Notification]');
+                return (
+                  <div 
+                    key={msg.id || idx}
+                    style={{
+                      alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                      maxWidth: '75%',
+                      backgroundColor: msg.role === 'user' ? 'rgba(99, 102, 241, 0.18)' : 'rgba(255, 255, 255, 0.02)',
+                      border: `1px solid ${msg.role === 'user' ? 'rgba(99, 102, 241, 0.3)' : 'var(--border-color)'}`,
+                      borderRadius: msg.role === 'user' ? '12px 12px 0 12px' : '12px 12px 12px 0',
+                      padding: '0.8rem 1rem',
+                      fontSize: '0.92rem',
+                      lineHeight: '1.5',
+                      whiteSpace: isSystem ? 'pre-wrap' : 'normal',
+                      color: isSystem ? 'var(--secondary)' : 'var(--text-main)'
+                    }}
+                  >
+                    {isSystem ? msg.text : <FormattedResponse text={msg.text} />}
+                  </div>
+                );
+              })
             )}
             {sendingMsg && (
               <div style={{ alignSelf: 'flex-start', padding: '0.8rem 1rem', backgroundColor: 'rgba(255, 255, 255, 0.02)', border: '1px solid var(--border-color)', borderRadius: '12px 12px 12px 0', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.88rem', color: 'var(--text-muted)' }}>

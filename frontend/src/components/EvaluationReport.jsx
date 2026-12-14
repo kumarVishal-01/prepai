@@ -1,6 +1,8 @@
-import React, { useEffect } from 'react';
-import { Award, CheckCircle2, AlertTriangle, ArrowRight, MessageSquare, TrendingUp, HelpCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Award, CheckCircle2, AlertTriangle, ArrowRight, MessageSquare, TrendingUp, HelpCircle, ChevronDown, ChevronUp, Code } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import FormattedQuestion from './FormattedQuestion';
+import FormattedResponse from './FormattedResponse';
 
 function CircularProgress({ percent, size = 120, strokeWidth = 10, color = 'var(--primary)' }) {
   const radius = (size - strokeWidth) / 2;
@@ -39,7 +41,206 @@ function CircularProgress({ percent, size = 120, strokeWidth = 10, color = 'var(
   );
 }
 
-export default function EvaluationReport({ report, setActiveTab, onRestart }) {
+function QuestionFeedbackItem({ item, idx, totalItems, session }) {
+  const [showTranscript, setShowTranscript] = useState(false);
+
+  const mainQuestionIndices = [];
+  if (session && session.questionTypes) {
+    session.questionTypes.forEach((type, i) => {
+      if (type === 'main') {
+        mainQuestionIndices.push(i);
+      }
+    });
+  } else if (session && session.questions) {
+    session.questions.forEach((_, i) => mainQuestionIndices.push(i));
+  }
+
+  const mainQuestionIndexInSession = mainQuestionIndices[idx];
+  const groupSolutions = [];
+  if (mainQuestionIndexInSession !== undefined && session && session.solutions) {
+    if (session.solutions[mainQuestionIndexInSession]) {
+      groupSolutions.push({
+        questionText: session.questions[mainQuestionIndexInSession],
+        type: 'main',
+        ...session.solutions[mainQuestionIndexInSession]
+      });
+    }
+    const nextMainIndex = mainQuestionIndices[idx + 1] !== undefined ? mainQuestionIndices[idx + 1] : session.questions.length;
+    for (let k = mainQuestionIndexInSession + 1; k < nextMainIndex; k++) {
+      if (session.solutions[k]) {
+        groupSolutions.push({
+          questionText: session.questions[k],
+          type: 'follow_up',
+          ...session.solutions[k]
+        });
+      }
+    }
+  }
+
+  const hasCode = groupSolutions.some(sol => sol.code) || item.answer;
+  const toggleLabel = showTranscript
+    ? `Hide Transcript ${hasCode ? '& Code' : ''}`
+    : `View Transcript ${hasCode ? '& Code' : ''}`;
+
+  return (
+    <div style={{ 
+      borderBottom: idx < totalItems - 1 ? '1px solid var(--border-color)' : 'none', 
+      paddingBottom: '1.5rem',
+      marginBottom: idx < totalItems - 1 ? '1.5rem' : '0'
+    }}>
+      
+      {/* Question header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '1rem' }}>
+        <h4 style={{ fontSize: '1rem', fontWeight: 600, display: 'flex', gap: '0.5rem', flex: 1, margin: 0 }}>
+          <span style={{ color: 'var(--primary)', flexShrink: 0 }}>Q{item.questionNumber || idx + 1}.</span>
+          <div style={{ flex: 1 }}>
+            <FormattedQuestion 
+              questionText={item.question} 
+              excludeConstraintsAndExamples={true} 
+            />
+          </div>
+        </h4>
+        {item.isGood ? (
+          <span className="badge badge-success" style={{ flexShrink: 0 }}>Approved</span>
+        ) : (
+          <span className="badge badge-danger" style={{ flexShrink: 0 }}>Needs Review</span>
+        )}
+      </div>
+
+      {/* Feedback text (AI Analysis & Suggested Actions) - Always Visible */}
+      <div style={{ 
+        display: 'grid', 
+        gridTemplateColumns: '1fr 1fr', 
+        gap: '1.5rem', 
+        fontSize: '0.85rem',
+        background: 'rgba(255, 255, 255, 0.02)',
+        border: '1px solid rgba(255, 255, 255, 0.05)',
+        borderRadius: '8px',
+        padding: '1.25rem',
+        marginBottom: '1rem'
+      }}>
+        <div>
+          <span style={{ color: 'var(--secondary)', fontWeight: 600, display: 'block', marginBottom: '0.4rem', fontSize: '0.75rem', letterSpacing: '0.05em' }}>AI ANALYSIS:</span>
+          <FormattedResponse text={item.feedback} />
+        </div>
+        <div>
+          <span style={{ color: 'var(--accent)', fontWeight: 600, display: 'block', marginBottom: '0.4rem', fontSize: '0.75rem', letterSpacing: '0.05em' }}>SUGGESTED ACTIONS:</span>
+          <FormattedResponse text={item.suggestions} />
+        </div>
+      </div>
+
+      {/* Toggle Button */}
+      <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+        <button
+          onClick={() => setShowTranscript(!showTranscript)}
+          className="btn btn-secondary"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            fontSize: '0.8rem',
+            padding: '0.5rem 1rem',
+            borderRadius: '6px',
+            cursor: 'pointer',
+            background: showTranscript ? 'rgba(99, 102, 241, 0.15)' : 'rgba(255, 255, 255, 0.05)',
+            border: showTranscript ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid rgba(255, 255, 255, 0.1)',
+            color: showTranscript ? 'var(--primary)' : 'var(--text-main)',
+            transition: 'all 0.2s ease',
+          }}
+        >
+          <Code size={14} />
+          <span style={{ fontWeight: 600 }}>{toggleLabel}</span>
+          {showTranscript ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+      </div>
+
+      {/* Collapsible Transcript & Solution details */}
+      {showTranscript && (
+        <div style={{ 
+          marginTop: '1.25rem',
+          animation: 'fadeIn 0.3s ease-out'
+        }}>
+          {groupSolutions.length === 0 ? (
+            /* Fallback legacy rendering if no structured solutions are stored */
+            <div style={{ background: 'rgba(0,0,0,0.15)', borderRadius: '8px', padding: '0.75rem 1rem', fontSize: '0.88rem', border: '1px solid rgba(255,255,255,0.02)' }}>
+              <span style={{ color: 'var(--text-muted)', fontWeight: 600, display: 'block', marginBottom: '0.25rem', fontSize: '0.75rem' }}>
+                YOUR RECORDED ANSWER TRANSCRIPT:
+              </span>
+              <p style={{ fontStyle: item.answer ? 'normal' : 'italic', color: item.answer ? 'var(--text-main)' : 'var(--text-muted)', margin: 0 }}>
+                {item.answer || '[No voice transcript captured]'}
+              </p>
+            </div>
+          ) : (
+            /* Beautiful structured rendering of all solutions in this group */
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {groupSolutions.map((sol, sIdx) => (
+                <div key={sIdx} style={{ background: 'rgba(255,255,255,0.01)', border: '1px solid rgba(255,255,255,0.03)', borderRadius: '8px', padding: '1rem' }}>
+                  {sol.type === 'follow_up' && (
+                    <div style={{ marginBottom: '0.75rem', borderBottom: '1px dashed rgba(255,255,255,0.05)', paddingBottom: '0.5rem' }}>
+                      <span style={{ color: 'var(--secondary)', fontWeight: 600, fontSize: '0.75rem', textTransform: 'uppercase', display: 'block', marginBottom: '0.25rem' }}>
+                        Follow-Up Question:
+                      </span>
+                      <div style={{ fontSize: '0.9rem', color: '#e2e8f0' }}>
+                        <FormattedQuestion 
+                          questionText={sol.questionText} 
+                          excludeConstraintsAndExamples={true} 
+                        />
+                      </div>
+                    </div>
+                  )}
+                  
+                  {/* Transcript */}
+                  <div style={{ marginBottom: sol.code || sol.scratchpad ? '0.75rem' : 0 }}>
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 600, display: 'block', marginBottom: '0.25rem', fontSize: '0.72rem' }}>
+                      TRANSCRIPT / EXPLANATION:
+                    </span>
+                    <p style={{ fontStyle: sol.transcript ? 'normal' : 'italic', color: sol.transcript ? 'var(--text-main)' : 'var(--text-muted)', fontSize: '0.88rem', margin: 0 }}>
+                      {sol.transcript || '[No voice explanation captured]'}
+                    </p>
+                  </div>
+
+                  {/* Code Solution */}
+                  {sol.code && (
+                    <div style={{ marginTop: '0.75rem' }}>
+                      <span style={{ color: '#38bdf8', fontWeight: 600, display: 'block', marginBottom: '0.4rem', fontSize: '0.72rem' }}>
+                        SUBMITTED CODE ({sol.language.toUpperCase()}):
+                      </span>
+                      <FormattedResponse text={"```" + sol.language + "\n" + sol.code + "\n```"} />
+                    </div>
+                  )}
+
+                  {/* Scratchpad Notes */}
+                  {sol.scratchpad && (
+                    <div style={{ marginTop: '0.75rem' }}>
+                      <span style={{ color: 'var(--accent)', fontWeight: 600, display: 'block', marginBottom: '0.4rem', fontSize: '0.72rem' }}>
+                        SCRATCHPAD NOTES:
+                      </span>
+                      <div style={{
+                        background: 'rgba(0,0,0,0.2)',
+                        border: '1px solid rgba(255,255,255,0.05)',
+                        borderRadius: '6px',
+                        padding: '0.75rem',
+                        fontSize: '0.85rem',
+                        fontFamily: 'var(--font-mono)',
+                        color: '#e2e8f0',
+                        whiteSpace: 'pre-wrap',
+                        wordBreak: 'break-all'
+                      }}>
+                        {sol.scratchpad}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function EvaluationReport({ report, session, setActiveTab, onRestart }) {
   // Trigger success confetti on mounting the final evaluation report!
   useEffect(() => {
     confetti({
@@ -247,43 +448,13 @@ export default function EvaluationReport({ report, setActiveTab, onRestart }) {
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           {questionsFeedback.map((item, idx) => (
-            <div key={idx} style={{ borderBottom: idx < questionsFeedback.length - 1 ? '1px solid var(--border-color)' : 'none', paddingBottom: '1.5rem' }}>
-              
-              {/* Question header */}
-              <div style={{ display: 'flex', justifyBetween: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '0.75rem' }}>
-                <h4 style={{ fontSize: '1rem', fontWeight: 600, display: 'flex', gap: '0.5rem' }}>
-                  <span style={{ color: 'var(--primary)' }}>Q{item.questionNumber || idx + 1}.</span>
-                  <span>{item.question}</span>
-                </h4>
-                {item.isGood ? (
-                  <span className="badge badge-success" style={{ flexShrink: 0 }}>Approved</span>
-                ) : (
-                  <span className="badge badge-danger" style={{ flexShrink: 0 }}>Needs Review</span>
-                )}
-              </div>
-
-              {/* Response transcript */}
-              <div style={{ background: 'rgba(0,0,0,0.15)', borderRadius: '8px', padding: '0.75rem 1rem', marginBottom: '0.75rem', fontSize: '0.88rem', border: '1px solid rgba(255,255,255,0.02)' }}>
-                <span style={{ color: 'var(--text-muted)', fontWeight: 600, display: 'block', marginBottom: '0.25rem', fontSize: '0.75rem' }}>
-                  YOUR RECORDED ANSWER TRANSCRIPT:
-                </span>
-                <p style={{ fontStyle: item.answer ? 'normal' : 'italic', color: item.answer ? 'var(--text-main)' : 'var(--text-muted)' }}>
-                  {item.answer || '[No voice transcript captured]'}
-                </p>
-              </div>
-
-              {/* Feedback text */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', fontSize: '0.85rem' }}>
-                <div>
-                  <span style={{ color: 'var(--secondary)', fontWeight: 600, display: 'block', marginBottom: '0.2rem' }}>AI ANALYSIS:</span>
-                  <p style={{ color: 'var(--text-muted)', lineHeight: '1.5' }}>{item.feedback}</p>
-                </div>
-                <div>
-                  <span style={{ color: 'var(--accent)', fontWeight: 600, display: 'block', marginBottom: '0.2rem' }}>SUGGESTED ACTIONS:</span>
-                  <p style={{ color: 'var(--text-muted)', lineHeight: '1.5' }}>{item.suggestions}</p>
-                </div>
-              </div>
-            </div>
+            <QuestionFeedbackItem
+              key={idx}
+              item={item}
+              idx={idx}
+              totalItems={questionsFeedback.length}
+              session={session}
+            />
           ))}
         </div>
       </div>

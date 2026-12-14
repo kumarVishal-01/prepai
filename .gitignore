@@ -15,6 +15,7 @@ dist/
 dist-ssr/
 /frontend/dist/
 /frontend/dist-ssr/
+backend/dist/
 
 # Environment files and secrets
 .env

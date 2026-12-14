@@ -63,6 +63,9 @@ export const db = {
       { new: true }
     ).lean();
   },
+  async deleteInterview(id, userId) {
+    return Interview.deleteOne({ id, userId });
+  },
 
   // --- Roadmap Data ---
   async getRoadmap(userId) {

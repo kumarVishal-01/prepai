@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Mic, MicOff, Volume2, Play, AlertTriangle, RefreshCw, Send, Sparkles, BookOpen, Laptop, Loader } from 'lucide-react';
+import { Mic, MicOff, Volume2, Play, AlertTriangle, RefreshCw, Send, Sparkles, BookOpen, Laptop, Loader, Trash2, RotateCcw } from 'lucide-react';
 import CodingWorkspace from './CodingWorkspace';
 import EvaluationReport from './EvaluationReport';
+import FormattedQuestion from './FormattedQuestion';
 
 export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUnauthorized }) {
   const [stage, setStage] = useState('lobby'); // lobby, interview, report
@@ -25,7 +26,29 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
   const [transcript, setTranscript] = useState('');
   const [tempTranscript, setTempTranscript] = useState('');
   const [isMicMuted, setIsMicMuted] = useState(false);
-  
+
+  // Refs for tracking fresh state in event callbacks to avoid stale closures
+  const isMicMutedRef = useRef(isMicMuted);
+  const isAISpeakingRef = useRef(isAISpeaking);
+  const stageRef = useRef(stage);
+  const isUserListeningRef = useRef(isUserListening);
+
+  useEffect(() => {
+    isMicMutedRef.current = isMicMuted;
+  }, [isMicMuted]);
+
+  useEffect(() => {
+    isAISpeakingRef.current = isAISpeaking;
+  }, [isAISpeaking]);
+
+  useEffect(() => {
+    stageRef.current = stage;
+  }, [stage]);
+
+  useEffect(() => {
+    isUserListeningRef.current = isUserListening;
+  }, [isUserListening]);
+
   const [codingProblem, setCodingProblem] = useState('');
   const [submittedCode, setSubmittedCode] = useState('');
   const [submittedLang, setSubmittedLang] = useState('javascript');
@@ -62,7 +85,7 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
       .catch(err => console.error('Error fetching interviews', err));
   }, [stage]);
 
-  // Initialize Speech Recognition
+  // Initialize Speech Recognition with Auto-Restart Capability
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -87,22 +110,37 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
             }
           }
           if (final) {
-            setTranscript(prev => prev + final);
+            setTranscript(prev => {
+              const space = prev.length > 0 && !prev.endsWith(' ') ? ' ' : '';
+              return prev + space + final;
+            });
           }
           setTempTranscript(interim);
         };
 
         rec.onerror = (e) => {
-          console.error('Speech recognition error', e);
-          if (e.error === 'no-speech') {
-            // Keep listening, ignore temporary silence
-          } else {
+          console.warn('Speech recognition event:', e.error);
+          if (e.error === 'no-speech' || e.error === 'network') {
+            // Silence timeout or transient network issue - will automatically restart in onend
+          } else if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
             setIsUserListening(false);
           }
         };
 
         rec.onend = () => {
           setIsUserListening(false);
+          // Auto-restart if candidate is still in interview session, mic is unmuted, and AI is not speaking
+          if (stageRef.current === 'interview' && !isMicMutedRef.current && !isAISpeakingRef.current) {
+            setTimeout(() => {
+              if (stageRef.current === 'interview' && !isMicMutedRef.current && !isAISpeakingRef.current) {
+                try {
+                  rec.start();
+                } catch (err) {
+                  // Ignore if already started
+                }
+              }
+            }, 200);
+          }
         };
 
         recognitionRef.current = rec;
@@ -117,27 +155,70 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
     };
   }, []);
 
-  // Start speech listening
+  // Start speech listening safely
   const startListening = () => {
-    if (recognitionRef.current && !isUserListening && !isAISpeaking && !isMicMuted) {
+    if (recognitionRef.current && !isMicMutedRef.current && !isAISpeakingRef.current) {
       try {
         setTempTranscript('');
         recognitionRef.current.start();
       } catch (err) {
-        console.error('Failed to start speech recognition', err);
+        // Recognition might already be running or starting
       }
     }
   };
 
-  // Stop speech listening
+  // Stop speech listening safely
   const stopListening = () => {
-    if (recognitionRef.current && isUserListening) {
+    if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
       } catch (err) {
         console.error('Failed to stop speech recognition', err);
       }
     }
+  };
+
+  const cleanTextForSpeech = (text) => {
+    if (!text) return '';
+    let clean = text;
+    // 1. Extract only the portion before examples or constraints
+    const markers = [
+      /###?\s*Example/i,
+      /\*\*Example/i,
+      /\bExample\s*\d/i,
+      /###?\s*Constraints/i,
+      /\*\*Constraints/i,
+      /\bConstraints:\b/i
+    ];
+    let cutoffIndex = clean.length;
+    for (const marker of markers) {
+      const match = clean.match(marker);
+      if (match && match.index < cutoffIndex) {
+        cutoffIndex = match.index;
+      }
+    }
+    clean = clean.substring(0, cutoffIndex).trim();
+
+    // 2. Clean markdown headers
+    clean = clean.replace(/###?\s*Problem\s*Statement:\s*/gi, '');
+    clean = clean.replace(/#+/g, '');
+
+    // 3. Replace LaTeX math commands with spoken words
+    clean = clean.replace(/\\(le|leq)\b/g, 'less than or equal to');
+    clean = clean.replace(/\\(ge|geq)\b/g, 'greater than or equal to');
+    clean = clean.replace(/\\log\b/g, 'log');
+    clean = clean.replace(/\\times\b/g, 'times');
+    clean = clean.replace(/\\approx\b/g, 'approximately');
+    clean = clean.replace(/\\/g, '');
+
+    // 4. Remove speech-unfriendly characters (*, $, `, etc.)
+    clean = clean.replace(/\*/g, '');
+    clean = clean.replace(/\$/g, '');
+    clean = clean.replace(/`/g, '');
+
+    // Clean up spaces
+    clean = clean.replace(/\s+/g, ' ').trim();
+    return clean;
   };
 
   // Read question text aloud via SpeechSynthesis
@@ -148,7 +229,13 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
       
       window.speechSynthesis.cancel();
       
-      const utterance = new SpeechSynthesisUtterance(text);
+      const cleanedText = cleanTextForSpeech(text);
+      if (!cleanedText) {
+        startListening();
+        return;
+      }
+      
+      const utterance = new SpeechSynthesisUtterance(cleanedText);
       
       if (audioConfig.voiceURI) {
         const voices = window.speechSynthesis.getVoices();
@@ -185,6 +272,11 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
   };
 
   const handleResumeInterview = (interviewSession) => {
+    // Unlock SpeechSynthesis synchronously within user gesture (click event)
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+    }
+
     setSession(interviewSession);
     setStage('interview');
     setTranscript('');
@@ -198,8 +290,42 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
     }
 
     setTimeout(() => {
-      speakQuestion(lastQ);
+      const summary = interviewSession.spokenSummaries && interviewSession.spokenSummaries[interviewSession.spokenSummaries.length - 1]
+        ? interviewSession.spokenSummaries[interviewSession.spokenSummaries.length - 1]
+        : lastQ;
+      speakQuestion(summary);
     }, 600);
+  };
+
+  const handleDeleteInterview = async (interviewId) => {
+    if (!window.confirm('Are you sure you want to delete this in-progress interview? This cannot be undone.')) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (apiKey) {
+        headers['x-api-key'] = apiKey;
+      }
+      const res = await fetch(`/api/interviews/${interviewId}`, {
+        method: 'DELETE',
+        headers
+      });
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      if (res.ok) {
+        setActiveInterviews(prev => prev.filter(i => i.id !== interviewId));
+      } else {
+        const data = await res.json();
+        alert(data.error || 'Failed to delete interview.');
+      }
+    } catch (err) {
+      alert(`Error: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleEndAndEvaluate = async () => {
@@ -246,6 +372,10 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
   const handleStartInterview = async () => {
     setLoading(true);
     setError('');
+    // Unlock SpeechSynthesis synchronously within user gesture (click event)
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+    }
     try {
       const headers = { 'Content-Type': 'application/json' };
       if (apiKey) {
@@ -285,7 +415,10 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
 
         // Delay voice slightly to ensure UI finishes mounting
         setTimeout(() => {
-          speakQuestion(data.questions[0]);
+          const summary = data.spokenSummaries && data.spokenSummaries[0]
+            ? data.spokenSummaries[0]
+            : data.questions[0];
+          speakQuestion(summary);
         }, 600);
       } else {
         setError(data.error || 'Failed to start interview.');
@@ -302,6 +435,11 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
     
     // Stop recording
     stopListening();
+
+    // Unlock SpeechSynthesis synchronously within user gesture (click event)
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+    }
 
     const fullAnswerText = (transcript + ' ' + tempTranscript).trim();
     if (!fullAnswerText && !submittedCode && !submittedScratchpad) {
@@ -337,7 +475,11 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
         headers,
         body: JSON.stringify({
           interviewId: session.id,
-          answerText: finalAnswerPayload
+          answerText: finalAnswerPayload,
+          transcript: fullAnswerText,
+          code: submittedCode,
+          language: submittedLang,
+          scratchpad: submittedScratchpad
         })
       });
 
@@ -363,7 +505,10 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
           if (data.type === 'DSA') {
             setCodingProblem(nextQ);
           }
-          speakQuestion(nextQ);
+          const summary = data.spokenSummaries && data.spokenSummaries[data.spokenSummaries.length - 1]
+            ? data.spokenSummaries[data.spokenSummaries.length - 1]
+            : nextQ;
+          speakQuestion(summary);
         }
       } else {
         setError(data.error || 'Failed to submit answer.');
@@ -402,7 +547,7 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
   };
 
   if (stage === 'report') {
-    return <EvaluationReport report={session.evaluation} setActiveTab={setActiveTab} onRestart={() => setStage('lobby')} />;
+    return <EvaluationReport report={session.evaluation} session={session} setActiveTab={setActiveTab} onRestart={() => setStage('lobby')} />;
   }
 
   return (
@@ -430,13 +575,32 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
                         Topic: {item.topic || 'General'} | Difficulty: {item.difficulty} | Question {item.questionTypes ? item.questionTypes.filter(t => t === 'main').length : item.questions.length} of {item.maxQuestions}
                       </p>
                     </div>
-                    <button
-                      onClick={() => handleResumeInterview(item)}
-                      className="btn btn-secondary"
-                      style={{ padding: '0.5rem 1rem', fontSize: '0.85rem', borderColor: 'var(--secondary)', color: 'var(--secondary)' }}
-                    >
-                      Resume
-                    </button>
+                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                      <button
+                        onClick={() => handleResumeInterview(item)}
+                        className="btn btn-secondary"
+                        style={{ padding: '0.5rem 1rem', fontSize: '0.85rem', borderColor: 'var(--secondary)', color: 'var(--secondary)' }}
+                      >
+                        Resume
+                      </button>
+                      <button
+                        onClick={() => handleDeleteInterview(item.id)}
+                        className="btn btn-secondary"
+                        style={{ 
+                          padding: '0.5rem', 
+                          fontSize: '0.85rem', 
+                          borderColor: 'var(--error)', 
+                          color: 'var(--error)',
+                          background: 'rgba(239, 68, 68, 0.05)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center'
+                        }}
+                        title="Delete interview session"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -580,11 +744,9 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
               onCodeSubmit={(code, lang) => {
                 setSubmittedCode(code);
                 setSubmittedLang(lang);
-                alert('Code attached! You can now speak or click "Submit Response" to finalize your answer.');
               }}
               onScratchpadSubmit={(text) => {
                 setSubmittedScratchpad(text);
-                alert('Notes attached! You can now speak or click "Submit Response" to finalize your answer.');
               }}
             />
           </div>
@@ -615,13 +777,43 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
         </div>
 
         {/* AI Question Box */}
-        <div style={{ background: 'rgba(255, 255, 255, 0.02)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.25rem', display: 'flex', gap: '1rem' }}>
-          <Volume2 size={24} color="var(--primary)" style={{ flexShrink: 0, marginTop: '2px' }} />
+        <div style={{ background: 'rgba(255, 255, 255, 0.02)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.25rem', display: 'flex', gap: '1rem', maxHeight: '350px', overflowY: 'auto' }}>
+          <button
+            onClick={() => {
+              const summary = session.spokenSummaries && session.spokenSummaries[session.questions.length - 1]
+                ? session.spokenSummaries[session.questions.length - 1]
+                : currentQuestion;
+              speakQuestion(summary);
+            }}
+            style={{
+              background: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              padding: '4px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              alignSelf: 'flex-start',
+              borderRadius: '50%',
+              transition: 'background-color 0.2s',
+              outline: 'none'
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.08)'}
+            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+            title="Read question aloud (spoken summary)"
+          >
+            <Volume2 
+              size={24} 
+              color={isAISpeaking ? "var(--secondary)" : "var(--primary)"} 
+              className={isAISpeaking ? "pulse-glow" : ""} 
+              style={{ flexShrink: 0 }}
+            />
+          </button>
           <div style={{ flex: 1 }}>
             <h3 style={{ fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
               Interviewer
             </h3>
-            <p style={{ fontSize: '1.1rem', lineHeight: '1.6', fontWeight: 500 }}>{currentQuestion}</p>
+            <FormattedQuestion questionText={currentQuestion} />
           </div>
         </div>
 
@@ -661,35 +853,102 @@ export default function MockInterview({ apiKey, audioConfig, setActiveTab, onUna
           )}
         </div>
 
-        {/* Real-time Transcription window */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: '140px' }}>
-          <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between' }}>
-            <span>YOUR RESPONSE TRANSCRIPT</span>
-            <span style={{ color: 'var(--error)' }}>* Speaking Only</span>
-          </label>
-          <div 
-            style={{ 
-              flex: 1, 
-              background: 'rgba(0,0,0,0.3)', 
-              border: '1px solid var(--border-color)', 
-              borderRadius: '10px', 
-              padding: '1rem',
-              fontSize: '0.95rem',
-              lineHeight: '1.6',
-              overflowY: 'auto',
-              color: fullTextAnswer ? 'var(--text-main)' : 'var(--text-muted)',
-              fontStyle: fullTextAnswer ? 'normal' : 'italic'
-            }}
-          >
-            {fullTextAnswer ? (
-              <>
-                {transcript}
-                <span style={{ color: 'var(--secondary)' }}>{tempTranscript}</span>
-              </>
-            ) : (
-              'Your speech transcript will render here in real time as you talk. Speak clearly into your microphone.'
+        {/* Real-time Transcription window with Live Speech + Direct Editing capability */}
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: '160px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <span>YOUR RESPONSE TRANSCRIPT</span>
+                <span style={{ fontSize: '0.75rem', color: 'var(--primary)', fontWeight: 400 }}>(Voice + Direct Editing)</span>
+              </label>
+              {submittedCode && (
+                <span 
+                  className="badge" 
+                  style={{ 
+                    fontSize: '0.7rem', 
+                    background: 'rgba(56, 189, 248, 0.15)', 
+                    color: '#38bdf8', 
+                    border: '1px solid rgba(56, 189, 248, 0.3)',
+                    padding: '0.15rem 0.45rem',
+                    borderRadius: '4px',
+                    fontWeight: 500
+                  }}
+                >
+                  Code attached ({submittedLang})
+                </span>
+              )}
+              {submittedScratchpad && (
+                <span 
+                  className="badge" 
+                  style={{ 
+                    fontSize: '0.7rem', 
+                    background: 'rgba(167, 139, 250, 0.15)', 
+                    color: 'var(--accent)', 
+                    border: '1px solid rgba(167, 139, 250, 0.3)',
+                    padding: '0.15rem 0.45rem',
+                    borderRadius: '4px',
+                    fontWeight: 500
+                  }}
+                >
+                  Notes attached
+                </span>
+              )}
+            </div>
+            {(transcript || tempTranscript) && (
+              <button
+                onClick={() => {
+                  setTranscript('');
+                  setTempTranscript('');
+                }}
+                className="btn btn-secondary"
+                style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem', gap: '0.25rem', height: '24px' }}
+                title="Clear transcript"
+              >
+                <Trash2 size={12} />
+                <span>Clear</span>
+              </button>
             )}
           </div>
+
+          <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column' }}>
+            <textarea
+              className="form-input"
+              value={transcript}
+              onChange={(e) => setTranscript(e.target.value)}
+              placeholder="Your speech transcript will render here in real time as you talk. You can also type or edit text directly inside this box at any time before submitting."
+              style={{
+                flex: 1,
+                width: '100%',
+                minHeight: '120px',
+                background: 'rgba(0,0,0,0.35)',
+                border: '1px solid var(--border-color)',
+                borderRadius: '10px',
+                padding: '0.85rem',
+                fontSize: '0.95rem',
+                lineHeight: '1.6',
+                color: 'var(--text-main)',
+                resize: 'none',
+                outline: 'none',
+                fontFamily: 'inherit'
+              }}
+            />
+            {tempTranscript && (
+              <div 
+                style={{ 
+                  marginTop: '0.4rem', 
+                  fontSize: '0.85rem', 
+                  color: 'var(--secondary)', 
+                  fontStyle: 'italic',
+                  paddingLeft: '0.25rem'
+                }}
+              >
+                ⚡ Live interim: "{tempTranscript}"
+              </div>
+            )}
+          </div>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>
+            💡 Tip: If browser speech recognition drops words or pauses, speak again or type missing details directly in the box above before submitting.
+          </span>
         </div>
 
         {/* Speech control board */}

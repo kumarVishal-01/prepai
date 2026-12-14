@@ -1,119 +1,47 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Send, Code, Terminal, BookOpen, AlertCircle, CheckCircle, RefreshCw, FileText, Palette, Trash2, Edit2, Eraser } from 'lucide-react';
+import FormattedQuestion from './FormattedQuestion';
 
-const LANGUAGE_TEMPLATES = {
-  javascript: `// JavaScript Solution
-function findLongestPalindrome(s) {
-  if (!s || s.length < 1) return "";
-  let start = 0, end = 0;
-  
-  function expandAroundCenter(left, right) {
-    while (left >= 0 && right < s.length && s[left] === s[right]) {
-      left--;
-      right++;
-    }
-    return right - left - 1;
-  }
-  
-  for (let i = 0; i < s.length; i++) {
-    let len1 = expandAroundCenter(i, i);
-    let len2 = expandAroundCenter(i, i + 1);
-    let len = Math.max(len1, len2);
-    if (len > end - start) {
-      start = i - Math.floor((len - 1) / 2);
-      end = i + Math.floor(len / 2);
-    }
-  }
-  return s.substring(start, end + 1);
-}
+const getStarterCode = (language, problem) => {
+  const header = problem ? `// Solution for: ${problem.split('\n')[0].substring(0, 70)}...\n` : '// Candidate Solution Workspace\n';
+  switch (language) {
+    case 'python':
+      return `# Python 3 Solution
+def solution():
+    # Write your solution code here
+    pass
 
-console.log("Result:", findLongestPalindrome("babad"));`,
-  python: `# Python Solution
-def find_longest_palindrome(s: str) -> str:
-    if not s or len(s) < 1:
-        return ""
-    start, end = 0, 0
-    
-    def expand_around_center(left: int, right: int) -> int:
-        while left >= 0 and right < len(s) and s[left] == s[right]:
-            left -= 1
-            right += 1
-        return right - left - 1
-
-    for i in range(len(s)):
-        len1 = expand_around_center(i, i)
-        len2 = expand_around_center(i, i + 1)
-        length = max(len1, len2)
-        if length > (end - start):
-            start = i - (length - 1) // 2
-            end = i + length // 2
-            
-    return s[start:end + 1]
-
-print("Result:", find_longest_palindrome("babad"))`,
-  cpp: `// C++ Solution
+print("Test Result:", solution())`;
+    case 'cpp':
+      return `// C++ Solution
 #include <iostream>
+#include <vector>
 #include <string>
-#include <algorithm>
 
 using namespace std;
 
-int expandAroundCenter(string s, int left, int right) {
-    while (left >= 0 && right < s.length() && s[left] == s[right]) {
-        left--;
-        right++;
-    }
-    return right - left - 1;
-}
-
-string longestPalindrome(string s) {
-    if (s.empty()) return "";
-    int start = 0, end = 0;
-    for (int i = 0; i < s.length(); i++) {
-        int len1 = expandAroundCenter(s, i, i);
-        int len2 = expandAroundCenter(s, i, i + 1);
-        int len = max(len1, len2);
-        if (len > end - start) {
-            start = i - (len - 1) / 2;
-            end = i + len / 2;
-        }
-    }
-    return s.substr(start, end - start + 1);
-}
-
 int main() {
-    cout << "Result: " << longestPalindrome("babad") << endl;
+    // Write your solution code here
+    cout << "Ready for execution" << endl;
     return 0;
-}`,
-  java: `// Java Solution
+}`;
+    case 'java':
+      return `// Java Solution
 public class Solution {
-    private static int expandAroundCenter(String s, int left, int right) {
-        while (left >= 0 && right < s.length() && s.charAt(left) == s.charAt(right)) {
-            left--;
-            right++;
-        }
-        return right - left - 1;
-    }
-
-    public static String longestPalindrome(String s) {
-        if (s == null || s.length() < 1) return "";
-        int start = 0, end = 0;
-        for (int i = 0; i < s.length(); i++) {
-            int len1 = expandAroundCenter(s, i, i);
-            int len2 = expandAroundCenter(s, i, i + 1);
-            int len = Math.max(len1, len2);
-            if (len > end - start) {
-                start = i - (len - 1) / 2;
-                end = i + len / 2;
-            }
-        }
-        return s.substring(start, end + 1);
-    }
-
     public static void main(String[] args) {
-        System.out.println("Result: " + longestPalindrome("babad"));
+        // Write your solution code here
+        System.out.println("Ready for execution");
     }
-}`
+}`;
+    case 'javascript':
+    default:
+      return `${header}function solution() {
+  // Write your solution code here
+  return true;
+}
+
+console.log("Test Result:", solution());`;
+  }
 };
 
 export default function CodingWorkspace({ interviewType, problemStatement, questionIndex, onCodeSubmit, onScratchpadSubmit }) {
@@ -121,7 +49,7 @@ export default function CodingWorkspace({ interviewType, problemStatement, quest
   
   // Code Board States
   const [lang, setLang] = useState('javascript');
-  const [code, setCode] = useState(LANGUAGE_TEMPLATES.javascript);
+  const [code, setCode] = useState(getStarterCode('javascript', problemStatement));
   const [stdout, setStdout] = useState('Write code and click "Run Code" to compile.');
   const [isRunning, setIsRunning] = useState(false);
   const [evaluation, setEvaluation] = useState(null);
@@ -153,10 +81,10 @@ export default function CodingWorkspace({ interviewType, problemStatement, quest
 
   // Synchronize language templates for code editor
   useEffect(() => {
-    setCode(LANGUAGE_TEMPLATES[lang]);
+    setCode(getStarterCode(lang, problemStatement));
     setStdout('Template loaded. Write code and click "Run Code" to compile.');
     setEvaluation(null);
-  }, [lang]);
+  }, [lang, problemStatement]);
 
   // Reset scratchpad, stdout, evaluation, and whiteboard canvas on question change
   useEffect(() => {
@@ -373,6 +301,8 @@ export default function CodingWorkspace({ interviewType, problemStatement, quest
         {/* Editor Toolbar with Workspace Tabs & Actions */}
         <div className="ide-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', gap: '0.25rem', height: '100%' }}>
+
+
             <button
               onClick={() => setActiveTab('code')}
               className={`workspace-tab ${activeTab === 'code' ? 'active' : ''}`}
@@ -526,6 +456,8 @@ export default function CodingWorkspace({ interviewType, problemStatement, quest
 
         {/* Tab Contents */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          
+
           
           {/* Code Editor Tab */}
           <div style={{ display: activeTab === 'code' ? 'flex' : 'none', flexDirection: 'column', height: '100%', minHeight: 0, flex: 1 }}>

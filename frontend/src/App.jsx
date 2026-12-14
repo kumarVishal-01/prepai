@@ -9,7 +9,11 @@ import Auth from './components/Auth';
 import { Loader } from 'lucide-react';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(() => {
+    const hash = window.location.hash.replace('#', '');
+    const validTabs = ['dashboard', 'interview', 'rag', 'roadmap', 'settings'];
+    return validTabs.includes(hash) ? hash : 'dashboard';
+  });
   const [apiKey, setApiKey] = useState('');
   const [user, setUser] = useState(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
@@ -20,6 +24,36 @@ export default function App() {
     rate: 1,
     pitch: 1
   });
+
+  // Sync activeTab changes with URL hash to support browser history
+  useEffect(() => {
+    if (user) {
+      const currentHash = window.location.hash.replace('#', '');
+      const validTabs = ['dashboard', 'interview', 'rag', 'roadmap', 'settings'];
+      const targetTab = validTabs.includes(activeTab) ? activeTab : 'dashboard';
+      
+      if (currentHash !== targetTab) {
+        if (currentHash === '') {
+          window.history.replaceState(null, '', `#${targetTab}`);
+        } else {
+          window.location.hash = targetTab;
+        }
+      }
+    }
+  }, [activeTab, user]);
+
+  // Listen to hash changes (e.g. when back/forward button is clicked)
+  useEffect(() => {
+    const handleHashChange = () => {
+      const hash = window.location.hash.replace('#', '');
+      const validTabs = ['dashboard', 'interview', 'rag', 'roadmap', 'settings'];
+      const targetTab = validTabs.includes(hash) ? hash : 'dashboard';
+      setActiveTab(targetTab);
+    };
+
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
 
   // Check auth session & load configuration on mount
   useEffect(() => {
@@ -132,6 +166,9 @@ export default function App() {
     setApiKey('');
     localStorage.removeItem('gemini_api_key');
     setActiveTab('dashboard');
+    if (window.location.hash) {
+      window.history.pushState(null, '', window.location.pathname);
+    }
   };
 
   const handleUnauthorized = () => {

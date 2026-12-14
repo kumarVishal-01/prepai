@@ -69,12 +69,14 @@ const InterviewSchema = new mongoose.Schema({
   currentQuestionIndex: { type: Number, default: 1 },
   maxQuestions: { type: Number, default: 5 },
   questions: { type: [String], default: [] },
+  spokenSummaries: { type: [String], default: [] },
   questionTypes: { type: [String], default: [] },
   answers: { type: [String], default: [] },
   evaluations: { type: Array, default: [] },
   status: { type: String, default: 'active' },
   date: { type: Date, default: Date.now },
-  evaluation: { type: mongoose.Schema.Types.Mixed, default: null }
+  evaluation: { type: mongoose.Schema.Types.Mixed, default: null },
+  solutions: { type: Array, default: [] }
 }, { timestamps: true });
 
 InterviewSchema.index({ userId: 1, id: 1 }, { unique: true });

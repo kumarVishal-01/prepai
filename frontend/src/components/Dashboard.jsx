@@ -193,7 +193,8 @@ export default function Dashboard({ setActiveTab, onUnauthorized }) {
   if (selectedReport) {
     return (
       <EvaluationReport 
-        report={selectedReport} 
+        report={selectedReport.evaluation} 
+        session={selectedReport}
         setActiveTab={setActiveTab} 
         onRestart={() => setSelectedReport(null)} 
       />
@@ -341,7 +342,7 @@ export default function Dashboard({ setActiveTab, onUnauthorized }) {
               {completedSessions.slice().reverse().map((session) => (
                 <div 
                   key={session.id}
-                  onClick={() => setSelectedReport(session.evaluation)}
+                  onClick={() => setSelectedReport(session)}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
